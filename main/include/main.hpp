@@ -1,33 +1,30 @@
-#pragma once  // Include this header only once
+#pragma once
 
-#include "animations.hpp"  // Layer 3 (also brings in Driver & HAL)
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 
+#include "animations.hpp"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include <array>
-#include <cstddef>
-#include <cstdint>
-
 namespace app {
 
-// Hardware and playback settings
-constexpr int kLedPin = 48;               // NeoPixel GPIO pin
-constexpr size_t kLedCount = 64;          // Total LEDs
-constexpr uint8_t kBrightness = 80;       // Brightness (0-255)
-constexpr uint32_t kFrameDelayMs = 30;    // ~33 frames per second
-constexpr uint32_t kFramesPerAnim = 334;  // 334 * 30 ms = ~10s per animation
+constexpr int kLedPin = 48;
+constexpr size_t kLedCount = 64;
+constexpr uint8_t kBrightness = 80;
+constexpr std::chrono::milliseconds kFrameDelay{30};
+constexpr uint32_t kFramesPerAnim = 150;
 
-// Shortcut type for any animation function taking (strip, step)
 using AnimationFn = void (*)(driver::NeopixelDriver&, uint32_t);
 
 struct AnimationEntry {
-    const char* name;  // Name logged to serial monitor
-    AnimationFn run;   // Animation function to call
+    const char* name;
+    AnimationFn run;
 };
 
 }  // namespace app
 
-// ESP-IDF entry point (must keep C linkage)
 extern "C" void app_main(void);

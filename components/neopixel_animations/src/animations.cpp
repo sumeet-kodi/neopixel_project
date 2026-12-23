@@ -1,49 +1,67 @@
-#include "animations.hpp"  // Matching header
+#include "animations.hpp"
 
 namespace app {
+namespace {
 
-// Animation 1: All 64 LEDs smoothly fade in and out (Cyan)
+constexpr uint32_t kBreathePeriodFrames = 100;
+constexpr uint32_t kBreatheHalfPeriodFrames = kBreathePeriodFrames / 2;
+constexpr uint8_t kBreatheStepDelta = 5;
+constexpr uint32_t kAlternateHoldFrames = 8;
+constexpr uint32_t kAlternateStates = 2;
+constexpr size_t kEvenDivisor = 2;
+
+constexpr driver::RgbColor kColorOrange{255, 80, 0};
+constexpr driver::RgbColor kColorBlue{0, 80, 255};
+constexpr driver::RgbColor kColorPink{255, 0, 120};
+
+}  // namespace
+
 void anim_breathe(driver::NeopixelDriver& strip, uint32_t step) {
-    const uint32_t phase = step % 100;  // Counts 0..99 then repeats
+    const uint32_t phase = step % kBreathePeriodFrames;
     uint8_t level = 0;
 
-    if (phase < 50) {
-        level = static_cast<uint8_t>(phase * 5);         // Fade UP (0 -> 245)
+    if (phase < kBreatheHalfPeriodFrames) {
+        level = static_cast<uint8_t>(phase * kBreatheStepDelta);
     } else {
-        level = static_cast<uint8_t>((99 - phase) * 5);  // Fade DOWN (245 -> 0)
+        level = static_cast<uint8_t>((kBreathePeriodFrames - 1U - phase) * kBreatheStepDelta);
     }
 
     strip.fill({0, level, level});
 }
 
-// Animation 2: One bright Orange dot chases across LED 0 -> 63
 void anim_chase(driver::NeopixelDriver& strip, uint32_t step) {
-    strip.clear();                                // Turn off previous LED
-    const size_t dot = step % strip.led_count();  // 0, 1, 2, ..., 63, 0...
-    strip.set_pixel(dot, {255, 80, 0});           // Paint Orange dot
+    const size_t count = strip.led_count();
+    if (count == 0) {
+        return;
+    }
+    strip.clear();
+    const size_t dot = step % count;
+    strip.set_pixel(dot, kColorOrange);
 }
 
-// Animation 3: Even and odd LEDs swap Blue and Pink every 8 frames
 void anim_alternate(driver::NeopixelDriver& strip, uint32_t step) {
-    const bool flip = ((step / 8) % 2) == 0;
+    const size_t count = strip.led_count();
+    if (count == 0) {
+        return;
+    }
+    const bool flip = ((step / kAlternateHoldFrames) % kAlternateStates) == 0;
 
-    for (size_t i = 0; i < strip.led_count(); ++i) {
-        const bool is_even = (i % 2) == 0;
-        if (is_even == flip) {
-            strip.set_pixel(i, {0, 80, 255});   // Blue
-        } else {
-            strip.set_pixel(i, {255, 0, 120});  // Pink
-        }
+    for (size_t i = 0; i < count; ++i) {
+        const bool is_even = (i % kEvenDivisor) == 0;
+        strip.set_pixel(i, (is_even == flip) ? kColorBlue : kColorPink);
     }
 }
 
-// Animation 4: Fills LEDs 0 -> 63 Pink one by one, then clears and repeats
 void anim_wipe(driver::NeopixelDriver& strip, uint32_t step) {
-    const size_t dot = step % strip.led_count();  // 0..63
-    if (dot == 0) {
-        strip.clear();  // Start fresh from black when back at LED 0
+    const size_t count = strip.led_count();
+    if (count == 0) {
+        return;
     }
-    strip.set_pixel(dot, {255, 0, 120});  // Paint LED #dot Pink
+    const size_t dot = step % count;
+    if (dot == 0) {
+        strip.clear();
+    }
+    strip.set_pixel(dot, kColorPink);
 }
 
 }  // namespace app

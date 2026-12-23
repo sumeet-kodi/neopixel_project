@@ -1,39 +1,60 @@
-#pragma once  // Include this header only once
+#pragma once
 
-#include "neopixel_hal.hpp"  // Layer 1 (HAL)
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
-#include <cstddef>  // size_t
-#include <cstdint>  // uint8_t
-#include <vector>   // std::vector (resizable list)
+#include "neopixel_hal.hpp"
 
 namespace driver {
 
-// One LED color in normal Red-Green-Blue order (0 to 255 each)
+/// Logical pixel color in RGB order, each channel in [0, 255].
 struct RgbColor {
-    uint8_t r{0};  // Red
-    uint8_t g{0};  // Green
-    uint8_t b{0};  // Blue
+    uint8_t r{0};
+    uint8_t g{0};
+    uint8_t b{0};
 };
 
+/// Buffered addressable LED strip driver managing brightness scaling and RGB-to-GRB packing.
+/// Lifetime: the borrowed `hal` reference MUST outlive this NeopixelDriver instance.
+/// Thread-safety: not thread-safe; synchronize concurrent paint/show calls externally.
+/// Allocation budget: heap buffers are allocated once in init(); show() performs zero allocations.
 class NeopixelDriver {
 public:
-    NeopixelDriver(hal::NeopixelHal& hal, size_t led_count);  // Attach HAL + LED count
+    /// Binds this driver to an external transmitter interface `hal` and `led_count` LEDs.
+    NeopixelDriver(hal::IPixelTransmitter& hal, size_t led_count);
 
-    hal::Status init();                             // Allocate buffers + start HAL
-    size_t led_count() const;                       // Return number of LEDs
+    /// Allocates internal RGB and GRB buffers and initializes the underlying HAL transmitter.
+    /// Returns Status::kInvalidArg if `led_count == 0` or `led_count * 3` overflows `size_t`.
+    hal::Status init();
 
-    void set_brightness(uint8_t brightness);        // Master brightness (0-255)
-    void set_pixel(size_t index, RgbColor color);   // Paint 1 LED on canvas
-    void fill(RgbColor color);                      // Paint all LEDs one color
-    void clear();                                   // Turn all LEDs off on canvas
-    hal::Status show();                             // Push canvas to physical LEDs
+    /// Returns the configured LED count (0 until validated, or configured count).
+    size_t led_count() const;
+
+    /// Sets global brightness scale factor in [0, 255] applied during show().
+    void set_brightness(uint8_t brightness);
+
+    /// Sets LED at `index` in the RGB canvas; indices >= led_count() are safely ignored.
+    void set_pixel(size_t index, RgbColor color);
+
+    /// Fills the entire RGB canvas with `color`.
+    void fill(RgbColor color);
+
+    /// Clears the entire RGB canvas to black {0, 0, 0}.
+    void clear();
+
+    /// Scales the RGB canvas by brightness, packs into GRB wire order, and transmits via HAL.
+    /// Returns Status::kNotInitialized if called before init() succeeds.
+    hal::Status show();
 
 private:
-    hal::NeopixelHal& hal_;            // Borrowed Layer 1 (HAL) object
-    size_t led_count_;                 // Total LEDs on strip/ring
-    uint8_t brightness_{255};          // Global brightness scale
-    std::vector<RgbColor> pixels_;     // In-memory RGB canvas
-    std::vector<uint8_t> grb_buffer_;  // Packed GRB bytes sent to HAL
+    static constexpr uint8_t kMaxBrightness = 255;
+
+    hal::IPixelTransmitter& hal_;
+    size_t led_count_;
+    uint8_t brightness_{kMaxBrightness};
+    std::vector<RgbColor> pixels_;
+    std::vector<uint8_t> grb_buffer_;
 };
 
-}  
+}  // namespace driver

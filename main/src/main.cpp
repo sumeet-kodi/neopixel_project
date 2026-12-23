@@ -1,4 +1,6 @@
-#include "main.hpp"  // Matching header
+#include "main.hpp"
+
+#include "esp_timer.h"
 
 namespace {
 
@@ -29,16 +31,24 @@ extern "C" void app_main(void) {
     ESP_LOGI(kLogTag, "Starting animation: %s", kAnimations[anim_index].name);
 
     while (true) {
-        kAnimations[anim_index].run(strip, step);  // 1. Paint current frame
-        strip.show();                              // 2. Push colors to LEDs
+        const int64_t frame_start_us = esp_timer_get_time();
+        kAnimations[anim_index].run(strip, step);
+        if (strip.show() != hal::Status::kOk) {
+            ESP_LOGE(kLogTag, "Failed to transmit LED frame at step %lu",
+                     static_cast<unsigned long>(step));
+        }
+        const int64_t frame_elapsed_us = esp_timer_get_time() - frame_start_us;
 
         ++step;
-        if (step >= app::kFramesPerAnim) {         // Switch animation every 4.5 s
+        if (step >= app::kFramesPerAnim) {
             step = 0;
             anim_index = (anim_index + 1) % kAnimations.size();
-            ESP_LOGI(kLogTag, "Switching to animation: %s", kAnimations[anim_index].name);
+            const UBaseType_t stack_free_words = uxTaskGetStackHighWaterMark(nullptr);
+            ESP_LOGI(kLogTag, "Switching to %s (last frame: %lld us, stack free: %lu words)",
+                     kAnimations[anim_index].name, static_cast<long long>(frame_elapsed_us),
+                     static_cast<unsigned long>(stack_free_words));
         }
 
-        vTaskDelay(pdMS_TO_TICKS(app::kFrameDelayMs));  // 3. Wait 30 ms
+        vTaskDelay(pdMS_TO_TICKS(app::kFrameDelay.count()));
     }
 }

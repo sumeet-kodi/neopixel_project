@@ -1,42 +1,65 @@
-#pragma once  // Include this header only once
+#pragma once
 
-#include "driver/rmt_encoder.h"  // Converts bytes into RMT 0/1 pulses
-#include "driver/rmt_tx.h"       // Its there to create transmit chnnel
-#include "esp_log.h"             // bascially we see the output from esp32 thru this command
-#include "esp_rom_sys.h"         // gives us to use delay
-#include "hal/gpio_types.h"      // to input gpio used and no of max gpio
-#include "soc/soc_caps.h"        // tell me chip limits like pin 48 has pwm
+#include <cstddef>
+#include <cstdint>
 
-#include <cstddef>  // we use it for counting
-#include <cstdint>  // gives 0 to 255 range
+struct rmt_channel_t;
+struct rmt_encoder_t;
 
 namespace hal {
 
+/// Status codes returned by HAL and Driver operations.
 enum class Status {
-    kOk = 0,          // Success
-    kInvalidArg,      // wrong pin
-    kNotInitialized,  // infroms if we wanted to do work before init
-    kHardwareError,   // if RMT has any error
+    kOk = 0,          ///< Operation succeeded.
+    kInvalidArg,      ///< Invalid pin, count, null pointer, or zero byte count.
+    kNotInitialized,  ///< Operation called before init() succeeded.
+    kHardwareError,   ///< Underlying RMT peripheral setup, transmit, or wait failed.
 };
 
-class NeopixelHal {
+/// Abstract byte-transmission boundary for addressable LED strips.
+/// Thread-safety: implementations are not required to be thread-safe; serialize externally.
+class IPixelTransmitter {
 public:
-    explicit NeopixelHal(int gpio_pin);  // Save target GPIO pin
-    ~NeopixelHal();                      //makes sure eveything is clear before it is destroyed
+    virtual ~IPixelTransmitter() = default;
 
-    NeopixelHal(const NeopixelHal&) = delete;             // one owner shuld only have one pin
-    NeopixelHal& operator=(const NeopixelHal&) = delete; // make sure one thing has only one obj
+    /// Initializes the underlying transmission hardware. Safe to call repeatedly once ready.
+    virtual Status init() = 0;
 
-    Status init();                                            // Start RMT hardware
-    Status transmit(const uint8_t* grb_bytes, size_t count);  // Send GRB bytes (3 bytes per LED)
+    /// Transmits `count` bytes in wire order (GRB) and latches the frame.
+    /// Precondition: `grb_bytes != nullptr` and `count > 0`.
+    virtual Status transmit(const uint8_t* grb_bytes, size_t count) = 0;
+};
+
+/// ESP32-S3 RMT TX hardware implementation of IPixelTransmitter for WS2812B LEDs.
+/// Ownership: exclusive single-owner of `gpio_pin`; non-copyable; RAII destructor releases RMT.
+/// Thread-safety: not thread-safe; callers must synchronize concurrent access externally.
+class NeopixelHal final : public IPixelTransmitter {
+public:
+    /// Constructs a HAL instance bound to `gpio_pin` (does not touch hardware until init()).
+    explicit NeopixelHal(int gpio_pin);
+
+    /// Releases any allocated RMT encoder and TX channel via deinit().
+    ~NeopixelHal() override;
+
+    NeopixelHal(const NeopixelHal&) = delete;
+    NeopixelHal& operator=(const NeopixelHal&) = delete;
+
+    /// Allocates and enables the RMT TX channel and WS2812B bytes encoder (10 MHz resolution).
+    /// Returns Status::kInvalidArg if `gpio_pin` is out of range, Status::kHardwareError on RMT
+    /// failure.
+    Status init() override;
+
+    /// Sends `count` raw GRB bytes over GPIO and holds the line LOW >= 50 us to latch.
+    /// Returns Status::kNotInitialized before init(), Status::kInvalidArg if null/empty.
+    Status transmit(const uint8_t* grb_bytes, size_t count) override;
 
 private:
-    void deinit();  // Release RMT resources
+    void deinit();
 
-    int gpio_pin_;                     // NeoPixel data pin
-    rmt_channel_t* channel_{nullptr};  // RMT TX channel handle
-    rmt_encoder_t* encoder_{nullptr};  // Byte-to-pulse encoder
-    bool enabled_{false};              // True once hardware is ready
+    int gpio_pin_;
+    rmt_channel_t* channel_{nullptr};
+    rmt_encoder_t* encoder_{nullptr};
+    bool enabled_{false};
 };
 
-}  // 
+}  // namespace hal
