@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build ESP32-S3 Firmware
+        shell: bash
         run: |
+          source "${IDF_PATH:-/opt/esp/idf}/export.sh"
           idf.py set-target esp32s3
           idf.py build
