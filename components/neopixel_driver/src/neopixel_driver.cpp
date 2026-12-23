@@ -17,14 +17,35 @@ uint8_t scale_channel(uint8_t channel, uint8_t brightness) {
 NeopixelDriver::NeopixelDriver(hal::IPixelTransmitter& hal, size_t led_count)
     : hal_(hal), led_count_(led_count) {}
 
+NeopixelDriver::~NeopixelDriver() {
+    if (initialized_) {
+        clear();
+        (void)show();
+        initialized_ = false;
+    }
+}
+
 hal::Status NeopixelDriver::init() {
+    if (initialized_) {
+        return hal::Status::kOk;
+    }
+
     if (led_count_ == 0 || led_count_ > (std::numeric_limits<size_t>::max() / kBytesPerPixel)) {
         return hal::Status::kInvalidArg;
     }
 
     pixels_.assign(led_count_, RgbColor{});
     grb_buffer_.assign(led_count_ * kBytesPerPixel, 0);
-    return hal_.init();
+
+    const hal::Status status = hal_.init();
+    if (status != hal::Status::kOk) {
+        pixels_.clear();
+        grb_buffer_.clear();
+        return status;
+    }
+
+    initialized_ = true;
+    return hal::Status::kOk;
 }
 
 size_t NeopixelDriver::led_count() const {
@@ -52,7 +73,7 @@ void NeopixelDriver::clear() {
 }
 
 hal::Status NeopixelDriver::show() {
-    if (grb_buffer_.empty()) {
+    if (!initialized_) {
         return hal::Status::kNotInitialized;
     }
 

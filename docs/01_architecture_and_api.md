@@ -115,17 +115,19 @@ flowchart TD
 #### `driver::NeopixelDriver`
 - **Lifetime contract:** Stores a reference `hal::IPixelTransmitter& hal_`. The caller **must** ensure the `hal` object outlives `NeopixelDriver`.
 - **Allocation contract:** `pixels_` (`std::vector<RgbColor>`) and `grb_buffer_` (`std::vector<uint8_t>`) are sized **once** in `init()`. `show()` does zero heap allocations.
-- **`NeopixelDriver(hal::IPixelTransmitter& hal, size_t led_count)`**: Stores `hal_` and `led_count_`; `brightness_` defaults to `kMaxBrightness` (`255`).
+- **`NeopixelDriver(hal::IPixelTransmitter& hal, size_t led_count)`**: Stores `hal_` and `led_count_`; `brightness_` defaults to `kMaxBrightness` (`255`). Non-copyable (`= delete`).
+- **`~NeopixelDriver()`**: If `initialized_` is true, calls `clear()` + `show()` to turn all LEDs off (`{0, 0, 0}`) before `~NeopixelHal()` releases the RMT pin (no-op if uninitialized).
 - **`init()`**:
+  - Returns `hal::Status::kOk` immediately if already `initialized_`.
   - **Overflow & zero guard:** Rejects `led_count_ == 0` or `led_count_ > std::numeric_limits<size_t>::max() / kBytesPerPixel` (`kBytesPerPixel = 3`), returning `hal::Status::kInvalidArg` before multiplying.
-  - Allocates `pixels_` (`led_count_` elements) and `grb_buffer_` (`led_count_ * 3` bytes), then returns `hal_.init()`.
+  - Allocates `pixels_` (`led_count_` elements) and `grb_buffer_` (`led_count_ * 3` bytes), calls `hal_.init()`, clears buffers if HAL fails, and sets `initialized_ = true` only on `Status::kOk`.
 - **`led_count()`**: Returns configured `led_count_`.
 - **`set_brightness(uint8_t brightness)`**: Sets global scale `[0, 255]` applied non-destructively inside `show()`.
 - **`set_pixel(size_t index, RgbColor color)`**: Writes `pixels_[index] = color` if `index < pixels_.size()`; silently ignores out-of-range indices.
 - **`fill(RgbColor color)`**: Sets every pixel in `pixels_` to `color`.
 - **`clear()`**: Calls `fill(RgbColor{})` (all black `{0, 0, 0}`).
 - **`show()`**:
-  1. Returns `hal::Status::kNotInitialized` if `grb_buffer_.empty()`.
+  1. Returns `hal::Status::kNotInitialized` if `!initialized_`.
   2. Packs each pixel `i` at `base = i * 3` in **GRB** order (`[base+0] = g`, `[base+1] = r`, `[base+2] = b`), scaling each channel via `(channel * brightness_) / 255` in `uint32_t` arithmetic to avoid 8-bit overflow.
   3. Calls `hal_.transmit(grb_buffer_.data(), grb_buffer_.size())`.
 
@@ -169,6 +171,7 @@ Configuration constants in `main/include/main.hpp`:
 | `test_driver_error_propagation()` | `hal::Status::kHardwareError` on `init()` and `transmit()` propagates untouched through `NeopixelDriver`. |
 | `test_animations_and_zero_led_guard()` | `0`-LED safety across all 4 animations + exact pixel checks for `anim_breathe`, `anim_chase`, `anim_alternate`, `anim_wipe`. |
 | `test_independent_instances_thread_safe()` | Two `std::thread`s concurrently running isolated `FakeTransmitter` + `NeopixelDriver` + `anim_breathe` strips (`TSan` checks for data races). |
+| `test_driver_clears_leds_on_destruction()` | Initialized strip automatically transmits `{0, 0, 0}` on destruction; uninitialized / failed-`init()` strips do not transmit. |
 
 ---
 
@@ -179,7 +182,7 @@ Configuration constants in `main/include/main.hpp`:
 | `led_count == 0` in `NeopixelDriver::init()` | Explicit `led_count_ == 0` check | Returns `Status::kInvalidArg`; HAL `init()` is not called. |
 | `led_count * 3` overflows `size_t` | `led_count_ > SIZE_MAX / 3` check | Returns `Status::kInvalidArg`; zero invalid allocation. |
 | `set_pixel(idx, ...)` with `idx >= led_count` | `if (index < pixels_.size())` | Safely ignored (no out-of-bounds write). |
-| `show()` called before `init()` | `if (grb_buffer_.empty())` | Returns `Status::kNotInitialized`. |
+| `show()` called before `init()` | `if (!initialized_)` | Returns `Status::kNotInitialized`. |
 | Animation called with `led_count == 0` | `if (count == 0) return;` | Safe no-op; prevents modulo-by-zero crash. |
 | Invalid GPIO pin in `NeopixelHal` | `gpio_pin_ < 0 || gpio_pin_ >= GPIO_NUM_MAX` | Logs `ESP_LOGE` and returns `Status::kInvalidArg`. |
 | RMT channel/encoder setup failure mid-`init()` | Calls `deinit()` on failure paths | Partially created channel/encoder freed; returns `Status::kHardwareError`. |

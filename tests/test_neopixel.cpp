@@ -203,6 +203,33 @@ void test_independent_instances_thread_safe() {
     t2.join();
 }
 
+void test_driver_clears_leds_on_destruction() {
+    FakeTransmitter fake;
+    {
+        driver::NeopixelDriver strip(fake, 2);
+        assert(strip.init() == hal::Status::kOk);
+        strip.fill({120, 40, 200});
+        assert(strip.show() == hal::Status::kOk);
+        assert(fake.last_frame[0] == 40 && fake.last_frame[1] == 120 && fake.last_frame[2] == 200);
+    }
+    // Destructor must transmit one final {0, 0, 0} frame to turn all LEDs off.
+    assert(fake.transmit_calls == 2);
+    assert(fake.last_frame.size() == 6);
+    for (uint8_t byte : fake.last_frame) {
+        assert(byte == 0);
+    }
+
+    // Uninitialized or failed-init strips must not transmit on destruction.
+    FakeTransmitter unused_fake;
+    { driver::NeopixelDriver uninit_strip(unused_fake, 2); }
+    unused_fake.init_status = hal::Status::kHardwareError;
+    {
+        driver::NeopixelDriver failed_strip(unused_fake, 2);
+        assert(failed_strip.init() == hal::Status::kHardwareError);
+    }
+    assert(unused_fake.transmit_calls == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -211,6 +238,7 @@ int main() {
     test_driver_error_propagation();
     test_animations_and_zero_led_guard();
     test_independent_instances_thread_safe();
+    test_driver_clears_leds_on_destruction();
     std::cout << "All neopixel host unit tests passed.\n";
     return 0;
 }

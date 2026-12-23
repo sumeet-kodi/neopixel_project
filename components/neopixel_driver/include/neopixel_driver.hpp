@@ -24,6 +24,12 @@ public:
     /// Binds this driver to an external transmitter interface `hal` and `led_count` LEDs.
     NeopixelDriver(hal::IPixelTransmitter& hal, size_t led_count);
 
+    /// Clears all LEDs to black {0, 0, 0} and transmits if initialized (no-op otherwise).
+    ~NeopixelDriver();
+
+    NeopixelDriver(const NeopixelDriver&) = delete;
+    NeopixelDriver& operator=(const NeopixelDriver&) = delete;
+
     /// Allocates internal RGB and GRB buffers and initializes the underlying HAL transmitter.
     /// Returns Status::kInvalidArg if `led_count == 0` or `led_count * 3` overflows `size_t`.
     hal::Status init();
@@ -53,6 +59,7 @@ private:
     hal::IPixelTransmitter& hal_;
     size_t led_count_;
     uint8_t brightness_{kMaxBrightness};
+    bool initialized_{false};
     std::vector<RgbColor> pixels_;
     std::vector<uint8_t> grb_buffer_;
 };
